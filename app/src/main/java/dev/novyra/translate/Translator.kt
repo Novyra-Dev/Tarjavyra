@@ -17,7 +17,8 @@ import java.nio.LongBuffer
 class Translator(dir: File) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
     private val opts = OrtSession.SessionOptions().apply {
-        setIntraOpNumThreads(4)
+        // Phones have a few fast cores and several slow ones; more threads than fast cores only adds overhead.
+        setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
     }
     private val encoder = env.createSession(File(dir, "encoder_model_quantized.onnx").absolutePath, opts)
@@ -28,7 +29,6 @@ class Translator(dir: File) : AutoCloseable {
     private val tokenizer = MarianTokenizer(File(dir, "tokenizer.json").readText())
     private val startId = JSONObject(File(dir, "config.json").readText())
         .optInt("decoder_start_token_id", tokenizer.padId)
-    private val maxNewTokens = 200
 
     /** Translates [text] sentence by sentence. [onSentence] is called with (done, total) after each sentence. */
     fun translate(text: String, onSentence: (Int, Int) -> Unit = { _, _ -> }): String {
@@ -56,6 +56,8 @@ class Translator(dir: File) : AutoCloseable {
             encOut = encoder.run(mapOf("input_ids" to inputIds, "attention_mask" to attention))
             val hidden = encOut[0] as OnnxTensor
 
+            // English output is roughly as long as the Arabic input, so stop early instead of running to a fixed limit.
+            val maxNewTokens = (src.size * 3 + 10).coerceAtMost(200)
             for (step in 0 until maxNewTokens) {
                 val useCache = decoderCached != null && past.isNotEmpty()
                 val session = if (useCache) decoderCached!! else decoderFull

@@ -6,13 +6,19 @@ import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
+/** A translation direction and the Hugging Face repository that holds its model. */
+enum class Direction(val label: String, val repo: String, val folder: String) {
+    AR_EN("Arabic → English", "Xenova/opus-mt-ar-en", "opus-ar-en"),
+    EN_AR("English → Arabic", "Xenova/opus-mt-en-ar", "opus-en-ar");
+
+    fun other(): Direction = if (this == AR_EN) EN_AR else AR_EN
+}
+
 /**
- * Downloads the Arabic->English model once, over HTTPS, into this app's private storage.
- * Every file is checked against a pinned SHA-256 when one is set in [PINNED_SHA256].
+ * Downloads a model once, over HTTPS, into this app's private storage.
+ * Each file is checked against a pinned SHA-256 when one is set in [PINNED_SHA256].
  */
 object ModelManager {
-    private const val BASE = "https://huggingface.co/Xenova/opus-mt-ar-en/resolve/main/"
-
     val FILES = listOf(
         "onnx/encoder_model_quantized.onnx",
         "onnx/decoder_model_quantized.onnx",
@@ -20,23 +26,30 @@ object ModelManager {
         "config.json",
     )
 
-    /** Fill these after the first download (SHA-256 of each file). Until then, files are accepted unverified. */
+    /**
+     * SHA-256 of each file, pinned so a changed or corrupted download is rejected.
+     * Fill these from the command in CHANGELOG.md (Maintainers section).
+     * An empty map means files are accepted unverified.
+     */
     private val PINNED_SHA256: Map<String, String> = emptyMap()
 
-    fun dir(context: Context): File = File(context.filesDir, "opus-ar-en").apply { mkdirs() }
+    fun dir(context: Context, direction: Direction): File =
+        File(context.filesDir, direction.folder).apply { mkdirs() }
 
     private fun localName(path: String) = path.substringAfterLast('/')
 
-    fun isReady(dir: File): Boolean = FILES.all { File(dir, localName(it)).let { f -> f.exists() && f.length() > 0 } }
+    fun isReady(dir: File): Boolean =
+        FILES.all { File(dir, localName(it)).let { f -> f.exists() && f.length() > 0 } }
 
     /** Returns true when all files are present. Runs on a background thread. */
-    fun download(dir: File, onProgress: (String) -> Unit): Boolean {
+    fun download(dir: File, direction: Direction, onProgress: (String) -> Unit): Boolean {
+        val base = "https://huggingface.co/${direction.repo}/resolve/main/"
         for (path in FILES) {
             val name = localName(path)
             val target = File(dir, name)
             if (target.exists() && target.length() > 0) continue
             val part = File(dir, "$name.part")
-            val conn = URL(BASE + path).openConnection() as HttpsURLConnection
+            val conn = URL(base + path).openConnection() as HttpsURLConnection
             try {
                 conn.connectTimeout = 15_000
                 conn.readTimeout = 30_000

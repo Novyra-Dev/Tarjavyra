@@ -1,3 +1,8 @@
+// Signing: the private key is never in the repository. CI passes it through repository secrets.
+// With the same key on every build, a new APK installs over the old one as an update.
+// Without the secrets (local build), the debug key is used so the project still builds.
+val ciKey = System.getenv("KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,12 +17,26 @@ android {
         applicationId = "dev.novyra.translate"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // CI sets VERSION_CODE to the run number, so every build is newer than the last one.
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = "1.1.0"
     }
 
+    signingConfigs {
+        if (ciKey != null) create("release") {
+            storeFile = ciKey
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("KEY_ALIAS")
+            keyPassword = System.getenv("KEY_PASSWORD")
+        }
+    }
+    val appSigning = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
     buildTypes {
-        release { isMinifyEnabled = false }
+        debug { signingConfig = appSigning }
+        release {
+            signingConfig = appSigning
+            isMinifyEnabled = false
+        }
     }
 
     compileOptions {
