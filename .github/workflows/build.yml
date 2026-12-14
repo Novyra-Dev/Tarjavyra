@@ -58,6 +58,9 @@ jobs:
             echo "VERSION_CODE=${{ github.run_number }}"
           } >> "$GITHUB_ENV"
 
+      - name: Unit tests
+        run: gradle :app:testDebugUnitTest --no-daemon --console=plain
+
       - name: Build release APK
         id: release
         continue-on-error: true

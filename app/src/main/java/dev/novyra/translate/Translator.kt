@@ -26,15 +26,26 @@ class Translator(dir: File) : AutoCloseable {
     private val decoderCached: OrtSession? = File(dir, "decoder_with_past_model_quantized.onnx")
         .takeIf { it.exists() }
         ?.let { env.createSession(it.absolutePath, opts) }
+    private val fullInputNames: Set<String> = decoderFull.inputNames
+    private val cachedInputNames: Set<String> = decoderCached?.inputNames ?: emptySet()
     private val tokenizer = MarianTokenizer(File(dir, "tokenizer.json").readText())
     private val startId = JSONObject(File(dir, "config.json").readText())
         .optInt("decoder_start_token_id", tokenizer.padId)
 
+    @Volatile private var stopRequested = false
+
+    /** Asks a running translation to stop. The text translated so far is returned. */
+    fun stop() { stopRequested = true }
+
     /** Translates [text] sentence by sentence. [onSentence] is called with (done, total) after each sentence. */
-    fun translate(text: String, onSentence: (Int, Int) -> Unit = { _, _ -> }): String {
+    private val lock = Any()
+
+    fun translate(text: String, onSentence: (Int, Int) -> Unit = { _, _ -> }): String = synchronized(lock) {
+        stopRequested = false
         val sentences = text.split(Regex("(?<=[.!?؟])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
         val parts = ArrayList<String>()
-        sentences.forEachIndexed { i, s ->
+        for ((i, s) in sentences.withIndex()) {
+            if (stopRequested) break
             parts.add(translateSentence(s))
             onSentence(i + 1, sentences.size)
         }
@@ -59,6 +70,7 @@ class Translator(dir: File) : AutoCloseable {
             // English output is roughly as long as the Arabic input, so stop early instead of running to a fixed limit.
             val maxNewTokens = (src.size * 3 + 10).coerceAtMost(200)
             for (step in 0 until maxNewTokens) {
+                if (stopRequested) break
                 val useCache = decoderCached != null && past.isNotEmpty()
                 val session = if (useCache) decoderCached!! else decoderFull
                 val idsTensor = if (useCache) {
@@ -71,12 +83,11 @@ class Translator(dir: File) : AutoCloseable {
                 feeds["encoder_attention_mask"] = attention
                 feeds["encoder_hidden_states"] = hidden
                 feeds.putAll(past)
-                val names = session.inputNames
+                val names = if (useCache) cachedInputNames else fullInputNames
                 val inputs = feeds.filterKeys { it in names }
 
-                val result: OrtSession.Result
-                try {
-                    result = session.run(inputs)
+                val result = try {
+                    session.run(inputs)
                 } finally {
                     idsTensor.close()
                 }
@@ -127,8 +138,12 @@ class Translator(dir: File) : AutoCloseable {
     }
 
     override fun close() {
-        decoderCached?.close()
-        decoderFull.close()
-        encoder.close()
+        // Ask a running translation to stop, then wait for it to leave the native code before releasing sessions.
+        stopRequested = true
+        synchronized(lock) {
+            decoderCached?.close()
+            decoderFull.close()
+            encoder.close()
+        }
     }
 }

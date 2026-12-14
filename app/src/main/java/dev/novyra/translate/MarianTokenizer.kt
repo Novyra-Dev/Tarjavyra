@@ -38,6 +38,7 @@ class MarianTokenizer(json: String) {
     /** Text -> token ids, with the end-of-sentence id appended. */
     fun encode(text: String): IntArray {
         val normalized = Normalizer.normalize(text.trim(), Normalizer.Form.NFKC).replace(Regex("\\s+"), " ")
+        if (normalized.isEmpty()) return intArrayOf(eosId)
         val s = "\u2581" + normalized.replace(' ', '\u2581')
         val n = s.length
         val best = DoubleArray(n + 1) { Double.NEGATIVE_INFINITY }

@@ -42,6 +42,14 @@ object Storage {
     fun theme(context: Context): Int =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_THEME, 0)
 
+    /** 0 = normal, 1 = large, 2 = extra large. */
+    fun textScale(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("text_scale", 0)
+
+    fun setTextScale(context: Context, value: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("text_scale", value).apply()
+    }
+
     fun setTheme(context: Context, value: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_THEME, value).apply()
     }

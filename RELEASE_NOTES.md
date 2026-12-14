@@ -4,6 +4,7 @@
 - English → Arabic. Tap Swap to change direction. Each direction downloads its model once.
 - Dark theme: choose System, Light or Dark.
 - Local history of your translations. Tap one to reuse it, or clear it at any time.
+- Settings: choose the theme, delete downloaded models to free space, and see what the app is about.
 
 **Privacy**
 - Translation still runs on your phone. History is stored only in the app's private storage.

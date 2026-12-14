@@ -9,6 +9,34 @@ All notable changes to Tarjavyra are listed here. Versions follow [Semantic Vers
 - Dark theme. Cycle between System, Light and Dark from the top bar.
 - Translation history on the device, with tap-to-reuse and a Clear history button. Nothing is sent anywhere.
 
+### Added (settings)
+- Settings screen: theme choice, delete each downloaded model to free space, clear history, and an About section.
+
+### Added (usability)
+- Paste and Clear buttons, and a character counter (limit 5,000).
+- Stop button for long translations. Shows the part translated so far.
+- Text size choice in Settings (Normal, Large, Extra large).
+- Clearer messages for offline, stalled downloads, and a Retry button.
+- Arabic text is right-to-left, English is left-to-right.
+
+### Fixed (before release)
+- Download progress is updated on the main thread, and only when the percentage changes.
+- Translate becomes Stop while a translation runs, so the controls no longer overflow on small phones.
+- Clear is disabled during a translation, so an old result cannot reappear.
+- Text over 5,000 characters shows a clear message.
+- Translation sessions are never released while a translation is using them.
+- Tokenizer tests added (run automatically in CI).
+
+### Added
+- Before a download starts, the app checks the model size and your free space, and warns you if there is not enough room.
+- Text shared from other apps (Share menu) opens in the translator, in the direction that matches its script.
+- The text, the translation and the direction are kept when the app is closed and reopened.
+
+### Changed (downloads)
+- Model downloads run in the background with WorkManager. They keep going when you leave the app, show a notification with progress, and resume from the partial file after a network drop, a restart, or a failure instead of starting over.
+- The app waits for an internet connection before downloading, and shows that it is waiting.
+- Deleting a model also cancels its download.
+
 ### Changed
 - The Arabic → English model is downloaded only when you first use that direction.
 

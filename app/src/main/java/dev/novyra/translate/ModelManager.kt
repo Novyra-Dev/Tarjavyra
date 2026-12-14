@@ -1,7 +1,19 @@
 package dev.novyra.translate
 
 import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.workDataOf
 import java.io.File
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
@@ -31,60 +43,73 @@ object ModelManager {
      * Fill these from the command in CHANGELOG.md (Maintainers section).
      * An empty map means files are accepted unverified.
      */
-    private val PINNED_SHA256: Map<String, String> = emptyMap()
+    internal val PINNED_SHA256: Map<String, String> = emptyMap()
 
     fun dir(context: Context, direction: Direction): File =
         File(context.filesDir, direction.folder).apply { mkdirs() }
 
-    private fun localName(path: String) = path.substringAfterLast('/')
+    internal fun localName(path: String) = path.substringAfterLast('/')
+
+    /** Removes a direction's model files, including partial downloads. */
+    fun delete(dir: File) {
+        FILES.forEach { path ->
+            val name = localName(path)
+            File(dir, name).delete()
+            File(dir, "$name.part").delete()
+        }
+    }
+
+    /** Total size of the installed model files, in MB. */
+    fun sizeMb(dir: File): Int =
+        FILES.sumOf { File(dir, localName(it)).length() } .let { (it / (1024 * 1024)).toInt() }
 
     fun isReady(dir: File): Boolean =
         FILES.all { File(dir, localName(it)).let { f -> f.exists() && f.length() > 0 } }
 
-    /** Returns true when all files are present. Runs on a background thread. */
-    fun download(dir: File, direction: Direction, onProgress: (String) -> Unit): Boolean {
-        val base = "https://huggingface.co/${direction.repo}/resolve/main/"
-        for (path in FILES) {
-            val name = localName(path)
-            val target = File(dir, name)
-            if (target.exists() && target.length() > 0) continue
-            val part = File(dir, "$name.part")
-            val conn = URL(base + path).openConnection() as HttpsURLConnection
+    /** Total download size in bytes, read from the server without downloading anything. Null when offline. */
+    fun requiredBytes(direction: Direction): Long? = runCatching {
+        FILES.sumOf { path ->
+            val conn = URL("https://huggingface.co/${direction.repo}/resolve/main/$path").openConnection() as HttpsURLConnection
             try {
-                conn.connectTimeout = 15_000
-                conn.readTimeout = 30_000
+                conn.requestMethod = "HEAD"
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 10_000
                 conn.instanceFollowRedirects = true
-                val size = conn.contentLengthLong
-                conn.inputStream.use { input ->
-                    part.outputStream().use { output ->
-                        val buf = ByteArray(64 * 1024)
-                        var total = 0L
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            output.write(buf, 0, n)
-                            total += n
-                            if (size > 0) onProgress("$name ${total * 100 / size}%")
-                        }
-                    }
-                }
-                PINNED_SHA256[name]?.let { expected ->
-                    check(sha256(part).equals(expected, ignoreCase = true)) { "Checksum mismatch: $name" }
-                }
-                check(part.renameTo(target)) { "Could not save $name" }
-            } catch (e: Exception) {
-                part.delete()
-                onProgress("Download failed: ${e.message}")
-                return false
+                conn.connect()
+                conn.contentLengthLong.coerceAtLeast(0L)
             } finally {
                 conn.disconnect()
             }
         }
-        onProgress("Model ready")
-        return true
+    }.getOrNull()?.takeIf { it > 0 }
+
+    /** Unique name per direction, so there is only ever one download for each model. */
+    fun workName(direction: Direction): String = "model-${direction.folder}"
+
+    /**
+     * Starts (or retries) the download as background work. It keeps going if the app is closed,
+     * waits for a connection, and resumes partial files after a failure or a restart.
+     */
+    fun enqueue(context: Context, direction: Direction) {
+        val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    ModelDownloadWorker.KEY_FOLDER to direction.folder,
+                    ModelDownloadWorker.KEY_REPO to direction.repo,
+                ),
+            )
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(workName(direction), ExistingWorkPolicy.REPLACE, request)
     }
 
-    private fun sha256(file: File): String {
+    fun cancel(context: Context, direction: Direction) {
+        WorkManager.getInstance(context).cancelUniqueWork(workName(direction))
+    }
+
+    internal fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buf = ByteArray(64 * 1024)
