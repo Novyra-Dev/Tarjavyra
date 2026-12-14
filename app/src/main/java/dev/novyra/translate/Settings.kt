@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,8 +39,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
-        .getOrDefault("")
+    val version: String = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
+        .getOrNull() ?: ""
 
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).verticalScroll(rememberScrollState()),

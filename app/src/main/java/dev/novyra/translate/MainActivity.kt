@@ -4,9 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.mutableStateSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.contentDescription
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -77,11 +76,6 @@ class MainActivity : ComponentActivity() {
         }
 }
 
-private val directionSaver = Saver<Direction, Any>(
-    save = { it.name },
-    restore = { Direction.valueOf(it as String) },
-)
-
 private fun containsArabic(text: String): Boolean = text.any { it in '\u0600'..'\u06FF' }
 
 @Composable
@@ -130,7 +124,10 @@ fun TranslatorScreen(
     val modelDirs = remember { Direction.values().associateWith { ModelManager.dir(ctx, it) } }
     val translators = remember { arrayOfNulls<Translator>(Direction.values().size) }
 
-    var direction by rememberSaveable(stateSaver = mutableStateSaver(directionSaver)) { mutableStateOf(Direction.AR_EN) }
+    // Saved as the enum name so it survives restarts.
+    var directionName by rememberSaveable { mutableStateOf(Direction.AR_EN.name) }
+    val direction = Direction.valueOf(directionName)
+    fun setDirection(d: Direction) { directionName = d.name }
     var ready by remember(direction) { mutableStateOf(ModelManager.isReady(modelDirs.getValue(direction))) }
     val workManager = remember { WorkManager.getInstance(ctx) }
     val workInfos by remember(direction) {
@@ -161,7 +158,7 @@ fun TranslatorScreen(
         if (!sharedText.isNullOrBlank()) {
             input = sharedText.take(MAX_CHARS)
             output = ""
-            direction = if (containsArabic(sharedText)) Direction.AR_EN else Direction.EN_AR
+            setDirection(if (containsArabic(sharedText)) Direction.AR_EN else Direction.EN_AR)
         }
     }
     var progress by remember { mutableStateOf("") }
@@ -380,7 +377,7 @@ fun TranslatorScreen(
                     onClick = {
                         if (output.isNotBlank() && !output.startsWith("Error:")) input = output
                         output = ""
-                        direction = direction.other()
+                        setDirection(direction.other())
                     },
                 ) { Text("⇄ Swap") }
 
@@ -426,7 +423,7 @@ fun TranslatorScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            direction = Direction.valueOf(h.direction)
+                            setDirection(Direction.valueOf(h.direction))
                             input = h.source
                             output = h.result
                         },

@@ -10,12 +10,11 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import java.io.File
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
 import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.net.URL
+import java.net.UnknownHostException
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 
 /** A translation direction and the Hugging Face repository that holds its model. */

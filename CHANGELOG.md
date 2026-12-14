@@ -20,6 +20,7 @@ All notable changes to Tarjavyra are listed here. Versions follow [Semantic Vers
 - Arabic text is right-to-left, English is left-to-right.
 
 ### Fixed (before release)
+- Build errors from the first CI run: direction state, duplicate imports, nullable version name and a missing semantics import.
 - Download progress is updated on the main thread, and only when the percentage changes.
 - Translate becomes Stop while a translation runs, so the controls no longer overflow on small phones.
 - Clear is disabled during a translation, so an old result cannot reappear.
